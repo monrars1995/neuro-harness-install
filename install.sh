@@ -36,7 +36,7 @@ while [ $# -gt 0 ]; do
     --chave) KEY="${2:-}"; shift ;;
     --github) FORCE_GH=1 ;;
     --claude-code) CLAUDE=1 ;;
-    --biblioteca) BIB="${2:-}"; shift ;;
+    --biblioteca) if [ -n "${2:-}" ] && [ "${2#--}" = "${2:-}" ]; then BIB="$2"; shift; else BIB=auto; fi ;;
     --preparar-video) PREP=1 ;;
     --apenas-claude-code|--so-claude-code) CLAUDE=1; ONLY_CLAUDE=1; WITH_APP=0; CREDS=0; OPEN=0 ;;
     -h|--help) sed -n '2,22p' "$0" 2>/dev/null || true; exit 0 ;;
@@ -47,14 +47,37 @@ done
 
 # caminho da biblioteca fixado antes de qualquer cd
 if [ -n "$BIB" ]; then
-  # sem caminho, procura também nas pastas de costume (Downloads, Mesa, exportações do Neuro)
-  if [ ! -f "$BIB" ]; then
-    for d in "$HOME/Downloads" "$HOME/Desktop" "$HOME/Neuro/exportacoes" "$HOME/Documents"; do
-      [ -f "$d/$(basename "$BIB")" ] && { BIB="$d/$(basename "$BIB")"; break; }
-    done
+  bib_dirs=("$PWD" "$HOME/Downloads" "$HOME/Desktop" "$HOME/Neuro/exportacoes" "$HOME/Documents")
+  if [ "$BIB" = auto ] || [ ! -e "$BIB" ]; then
+    pedido="$BIB"; BIB=""
+    # 1) o mesmo nome numa das pastas de costume
+    if [ "$pedido" != auto ]; then
+      for d in "${bib_dirs[@]}"; do [ -e "$d/$(basename "$pedido")" ] && { BIB="$d/$(basename "$pedido")"; break; }; done
+    fi
+    # 2) o navegador pode ter renomeado ("… (1).tgz") ou descompactado (.tar ou pasta): a exportação mais recente
+    if [ -z "$BIB" ]; then
+      cands=()
+      for d in "${bib_dirs[@]}"; do for f in "$d"/neuro-biblioteca*; do [ -e "$f" ] && cands+=("$f"); done; done
+      if [ "${#cands[@]}" -gt 0 ]; then BIB="$(ls -td "${cands[@]}" | head -1)"; fi
+    fi
+    if [ -z "$BIB" ]; then
+      echo "arquivo da biblioteca não encontrado: $pedido" >&2
+      echo "procurei na pasta atual, em Downloads, Mesa, Documentos e ~/Neuro/exportacoes por neuro-biblioteca*." >&2
+      echo "passe o caminho completo, por exemplo: --biblioteca ~/Downloads/neuro-biblioteca-2026-11-27.tgz" >&2
+      exit 2
+    fi
+    [ "$pedido" = auto ] || [ "$(basename "$BIB")" = "$(basename "$pedido")" ] || echo "usando a biblioteca $BIB" >&2
   fi
-  [ -f "$BIB" ] || { echo "arquivo da biblioteca não encontrado: $BIB (procurei também em Downloads, Mesa, Documentos e ~/Neuro/exportacoes)" >&2; exit 2; }
   BIB="$(cd "$(dirname "$BIB")" && pwd)/$(basename "$BIB")"
+  # pasta descompactada ou .tar sem compressão viram um .tgz que o importador abre em qualquer sistema
+  if [ -d "$BIB" ]; then
+    raiz="$BIB"
+    if [ ! -f "$raiz/biblioteca.json" ]; then j="$(find "$BIB" -maxdepth 2 -name biblioteca.json 2>/dev/null | head -1)"; [ -n "$j" ] && raiz="$(dirname "$j")"; fi
+    [ -f "$raiz/biblioteca.json" ] || { echo "a pasta $BIB não tem biblioteca.json (é uma exportação do Neuro Harness?)" >&2; exit 2; }
+    BIB_TMP="$(mktemp -d)"; tar -czf "$BIB_TMP/biblioteca.tgz" -C "$raiz" . && BIB="$BIB_TMP/biblioteca.tgz"
+  elif [ "${BIB%.tar}" != "$BIB" ]; then
+    BIB_TMP="$(mktemp -d)"; gzip -c "$BIB" > "$BIB_TMP/biblioteca.tgz" && BIB="$BIB_TMP/biblioteca.tgz"
+  fi
 fi
 
 B=$'\033[1m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; D=$'\033[90m'; X=$'\033[0m'

@@ -44,7 +44,8 @@ Opções do instalador:
   --sem-abrir            não abre o painel no fim
   --versao vX.Y.Z        uma versão específica
   --chave nh_…           usa a chave de instalação da sua conta Neuro
-  --biblioteca <arquivo> importa perfis, temas e áudios exportados de outro computador
+  --biblioteca [arquivo] importa perfis, temas e áudios exportados de outro computador
+                         (sem arquivo: a exportação mais recente em Downloads, Mesa ou Documentos)
   --preparar-video       já deixa a edição de vídeo pronta (motor, navegador do render, fontes)
 
 Site: https://harness.neuros.my · Documentação: https://h-docs.neuros.my`)
@@ -57,7 +58,8 @@ function runInstaller(args) {
       const f = PS_FLAGS[args[i]]
       if (!f) { console.error(`opção desconhecida: ${args[i]}`); return 2 }
       ps.push(f)
-      if (f === '-Versao' || f === '-Chave' || f === '-Biblioteca') ps.push(args[++i] || '')
+      if (f === '-Biblioteca') ps.push(args[i + 1] && !args[i + 1].startsWith('--') ? args[++i] : 'auto')
+      else if (f === '-Versao' || f === '-Chave') ps.push(args[++i] || '')
     }
     const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'install.ps1'), ...ps], { stdio: 'inherit' })
     return r.status === null ? 1 : r.status
@@ -85,7 +87,7 @@ function main(argv) {
   if ((cmd === 'claude' || cmd === 'claude-code') && (!rest.length || rest[0] === 'instalar' || rest[0] === 'install' || rest[0].startsWith('--'))) {
     // instala ou atualiza o CLI e os especialistas no Claude Code (o instalador sabe pular o que já está em dia)
     const extra = []
-    for (let i = 0; i < rest.length; i++) { if (rest[i].startsWith('--')) { extra.push(rest[i]); if (rest[i] === '--biblioteca' || rest[i] === '--versao' || rest[i] === '--chave') extra.push(rest[++i]) } }
+    for (let i = 0; i < rest.length; i++) { if (rest[i].startsWith('--')) { extra.push(rest[i]); if ((rest[i] === '--biblioteca' && rest[i + 1] && !rest[i + 1].startsWith('--')) || rest[i] === '--versao' || rest[i] === '--chave') extra.push(rest[++i]) } }
     return runInstaller(['--apenas-claude-code', ...extra])
   }
   return delegate(argv)

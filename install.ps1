@@ -21,14 +21,36 @@
 # computador ainda não tiver uma chave, o navegador abre para você confirmar o acesso.
 param([switch]$SemApp, [string]$Versao = "", [switch]$SemCredenciais, [switch]$SemAbrir, [string]$Chave = "", [switch]$GitHub,
       [switch]$ClaudeCode, [switch]$ApenasClaudeCode, [string]$Biblioteca = "", [switch]$PrepararVideo)
-if ($Biblioteca -and -not (Test-Path $Biblioteca)) {
-  # sem caminho, procura também nas pastas de costume (Downloads, Área de Trabalho, exportações do Neuro)
-  $nome = Split-Path $Biblioteca -Leaf
-  foreach ($d in @((Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:USERPROFILE 'Desktop'), (Join-Path $env:USERPROFILE 'Neuro\exportacoes'), (Join-Path $env:USERPROFILE 'Documents'))) {
-    if (Test-Path (Join-Path $d $nome)) { $Biblioteca = Join-Path $d $nome; break }
+if ($Biblioteca) {
+  $dirs = @((Get-Location).Path, (Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:USERPROFILE 'Desktop'), (Join-Path $env:USERPROFILE 'Neuro\exportacoes'), (Join-Path $env:USERPROFILE 'Documents'))
+  if ($Biblioteca -eq 'auto' -or -not (Test-Path $Biblioteca)) {
+    $pedido = $Biblioteca; $Biblioteca = ''
+    if ($pedido -ne 'auto') {
+      $nome = Split-Path $pedido -Leaf
+      foreach ($d in $dirs) { if (Test-Path (Join-Path $d $nome)) { $Biblioteca = Join-Path $d $nome; break } }
+    }
+    # o navegador pode ter renomeado ("… (1).tgz") ou descompactado (pasta): a exportação mais recente
+    if (-not $Biblioteca) {
+      $c = foreach ($d in $dirs) { if (Test-Path $d) { Get-ChildItem -Path $d -Filter 'neuro-biblioteca*' -ErrorAction SilentlyContinue } }
+      $c = $c | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+      if ($c) { $Biblioteca = $c.FullName; Write-Host "usando a biblioteca $Biblioteca" }
+    }
+    if (-not $Biblioteca) {
+      Write-Host "arquivo da biblioteca não encontrado: $pedido" -ForegroundColor Red
+      Write-Host 'procurei na pasta atual, em Downloads, Área de Trabalho, Documentos e Neuro\exportacoes por neuro-biblioteca*.'
+      Write-Host 'passe o caminho completo, por exemplo: -Biblioteca "$env:USERPROFILE\Downloads\neuro-biblioteca-2026-11-27.tgz"'
+      exit 2
+    }
+  }
+  $Biblioteca = (Resolve-Path $Biblioteca).Path
+  if (Test-Path $Biblioteca -PathType Container) {
+    $j = Get-ChildItem -Path $Biblioteca -Filter biblioteca.json -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $j) { Write-Host "a pasta $Biblioteca não tem biblioteca.json (é uma exportação do Neuro Harness?)" -ForegroundColor Red; exit 2 }
+    $t = Join-Path ([IO.Path]::GetTempPath()) ("nh-bib-" + [guid]::NewGuid().ToString('N') + '.tgz')
+    tar -czf $t -C $j.DirectoryName .
+    $Biblioteca = $t
   }
 }
-if ($Biblioteca) { if (-not (Test-Path $Biblioteca)) { Write-Host "arquivo da biblioteca não encontrado: $Biblioteca (procurei também em Downloads, Área de Trabalho, Documentos e Neuro\exportacoes)" -ForegroundColor Red; exit 2 }; $Biblioteca = (Resolve-Path $Biblioteca).Path }
 if ($ApenasClaudeCode) { $ClaudeCode = $true; $SemApp = $true; $SemCredenciais = $true; $SemAbrir = $true }
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
